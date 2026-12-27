@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- connect-src 'self': the browser blocks this page from sending anything to another server. -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; worker-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self' blob:; base-uri 'none'; form-action 'none'">
+<meta name="robots" content="noindex">
+<title>Photo Culler</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23232428'/%3E%3Cpath d='M8 17l5 5L24 10' fill='none' stroke='%23f2c14e' stroke-width='4'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<main>
+  <header>
+    <h1>Photo Culler</h1>
+    <p>Your photos stay on this device. Originals are never changed.</p>
+  </header>
+
+  <fieldset id="settings">
+    <section class="source">
+      <h2>Photos</h2>
+      <div class="pick">
+        <button id="choose" type="button">Choose folder</button>
+        <input id="files" type="file" accept="image/jpeg,image/png" multiple hidden>
+        <p><strong id="folder">No folder chosen</strong><span id="found" aria-live="polite">JPG and PNG</span></p>
+      </div>
+      <p id="browser" class="note" hidden>This browser cannot open folders, so choose photos directly and get a ZIP back. Use Chrome or Edge on a computer for full folders.</p>
+    </section>
+
+    <section>
+      <h2>Cull by</h2>
+      <div class="checks">
+        <label><input type="checkbox" id="blur" checked><span><b>Blurry</b>Nothing in the photo is in focus</span></label>
+        <label><input type="checkbox" id="shake" checked><span><b>Camera shake</b>Smeared in one direction</span></label>
+        <label><input type="checkbox" id="eyes" checked><span><b>Closed eyes</b>Set aside for you to check</span></label>
+        <label><input type="checkbox" id="duplicates" checked><span><b>Duplicates</b>Keep the best frame of a burst</span></label>
+        <label><input type="checkbox" id="blown" checked><span><b>Blown highlights</b>Over 25% pure white</span></label>
+        <label><input type="checkbox" id="black" checked><span><b>Black frames</b>Flash misfires; night photos are safe</span></label>
+      </div>
+    </section>
+
+    <section class="more">
+      <fieldset id="strictness">
+        <legend>Sharpness</legend>
+        <div class="segments">
+          <label><input type="radio" name="strictness" value="relaxed"><span>Relaxed</span></label>
+          <label><input type="radio" name="strictness" value="normal" checked><span>Normal</span></label>
+          <label><input type="radio" name="strictness" value="strict"><span>Strict</span></label>
+        </div>
+      </fieldset>
+      <label class="expose"><input type="checkbox" id="expose"><span><b>Correct exposure</b>Small lift or drop on saved copies</span></label>
+    </section>
+  </fieldset>
+
+  <div class="go">
+    <button id="start" type="button" disabled>Start culling</button>
+    <p id="hint"></p>
+  </div>
+  <p id="error" role="alert" hidden></p>
+
+  <section id="progress" hidden>
+    <div><span id="step" aria-live="polite"></span><span id="count"></span></div>
+    <progress id="bar" aria-label="Progress"></progress>
+    <p>Keep this tab open. <button id="stop" type="button">Stop</button></p>
+  </section>
+
+  <section id="results" hidden>
+    <h2>Done</h2>
+    <dl id="totals"></dl>
+    <p>Saved in <strong id="place"></strong></p>
+    <p id="notes" class="note" hidden></p>
+    <details id="why"><summary>Why photos were left out</summary>
+      <div class="scroll"><table><thead><tr><th>Photo</th><th>Result</th><th>Reason</th></tr></thead><tbody id="list"></tbody></table></div>
+    </details>
+  </section>
+</main>
+</body>
+</html>
