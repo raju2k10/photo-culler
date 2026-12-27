@@ -14,10 +14,11 @@ Opening `index.html` by double-clicking does not work. It has to be served from 
 ## Use it
 
 1. Choose the photo folder.
-2. Tick what to cull by.
-3. Click **Start culling** and choose the output folder.
+2. Tick what to cull by and click **Start culling**.
+3. Review the picks. Click a photo to see it large and change any choice.
+4. Click **Save** and choose the output folder.
 
-A new `culled_DATE_TIME` folder appears there with `keepers`, `check` (closed eyes or unclear, when there are any) and `cull_report.csv`.
+A new `culled_DATE_TIME` folder appears there with `keepers`, `check` (photos you left undecided) and `cull_report.csv`.
 
 Chrome or Edge on a computer can read and write folders. Other browsers and phones let you choose photos and return a ZIP.
 
@@ -25,8 +26,8 @@ It reads JPG and PNG, not RAW, and does not look in subfolders.
 
 ## Files
 
-- `core.js`: sharpness, duplicate and exposure maths, and the limits
-- `eyes.js`: closed-eye check
+- `core.js`: sharpness, burst, face and exposure rules, and the limits
+- `faces.js`: finds faces and measures eyes, focus, light and smile
 - `worker.js`: processes photos in the background
 - `app.js`, `zip.js`, `index.html`, `style.css`: the page
 - `vendor/mediapipe`, `models`: Google MediaPipe face model, Apache 2.0 licence

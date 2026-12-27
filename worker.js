@@ -1,4 +1,4 @@
-import { analyseGray, toGray, exposureShift, applyExposure, jpegMetadata, withMetadata } from './core.js';
+import { analyseGray, captureInfo, toGray, exposureShift, applyExposure, jpegMetadata, withMetadata } from './core.js';
 
 const SIDE = 2000;
 const draw = (image, w, h) => {
@@ -16,7 +16,10 @@ const jobs = {
     const ctx = draw(full, w, h);
     full.close();
     const result = analyseGray(toGray(ctx.getImageData(0, 0, w, h).data), w, h);
-    return { result, image: wantImage ? ctx.canvas.transferToImageBitmap() : null };
+    const info = captureInfo(new Uint8Array(await file.slice(0, 262144).arrayBuffer()));
+    const small = Math.min(1, 480 / Math.max(w, h));
+    const thumb = await draw(ctx.canvas, Math.max(1, Math.round(w * small)), Math.max(1, Math.round(h * small))).canvas.convertToBlob({ type: 'image/jpeg', quality: 0.8 });
+    return { result: { ...result, ...info, thumb }, image: wantImage ? ctx.canvas.transferToImageBitmap() : null };
   },
   // Returns null when no correction is needed: the page then saves an exact copy of the original.
   async correct({ file }) {

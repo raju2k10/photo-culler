@@ -34,8 +34,10 @@
       <div class="checks">
         <label><input type="checkbox" id="blur" checked><span><b>Blurry</b>Nothing in the photo is in focus</span></label>
         <label><input type="checkbox" id="shake" checked><span><b>Camera shake</b>Smeared in one direction</span></label>
-        <label><input type="checkbox" id="eyes" checked><span><b>Closed eyes</b>Set aside for you to check</span></label>
-        <label><input type="checkbox" id="duplicates" checked><span><b>Duplicates</b>Keep the best frame of a burst</span></label>
+        <label><input type="checkbox" id="eyes" checked><span><b>Closed eyes</b>Closed or half closed; you decide</span></label>
+        <label><input type="checkbox" id="focus" checked><span><b>Soft faces</b>Face out of focus; you decide</span></label>
+        <label><input type="checkbox" id="duplicates" checked><span><b>Bursts</b>Keep only the best of similar frames</span></label>
+        <label><input type="checkbox" id="darkfaces" checked><span><b>Dark faces</b>Face very dark; you decide</span></label>
         <label><input type="checkbox" id="blown" checked><span><b>Blown highlights</b>Over 25% pure white</span></label>
         <label><input type="checkbox" id="black" checked><span><b>Black frames</b>Flash misfires; night photos are safe</span></label>
       </div>
@@ -48,6 +50,14 @@
           <label><input type="radio" name="strictness" value="relaxed"><span>Relaxed</span></label>
           <label><input type="radio" name="strictness" value="normal" checked><span>Normal</span></label>
           <label><input type="radio" name="strictness" value="strict"><span>Strict</span></label>
+        </div>
+      </fieldset>
+      <fieldset id="burst">
+        <legend>Keep per burst</legend>
+        <div class="segments">
+          <label><input type="radio" name="perBurst" value="1" checked><span>1</span></label>
+          <label><input type="radio" name="perBurst" value="2"><span>2</span></label>
+          <label><input type="radio" name="perBurst" value="3"><span>3</span></label>
         </div>
       </fieldset>
       <label class="expose"><input type="checkbox" id="expose"><span><b>Correct exposure</b>Small lift or drop on saved copies</span></label>
@@ -66,15 +76,31 @@
     <p>Keep this tab open. <button id="stop" type="button">Stop</button></p>
   </section>
 
-  <section id="results" hidden>
-    <h2>Done</h2>
-    <dl id="totals"></dl>
-    <p>Saved in <strong id="place"></strong></p>
-    <p id="notes" class="note" hidden></p>
-    <details id="why"><summary>Why photos were left out</summary>
-      <div class="scroll"><table><thead><tr><th>Photo</th><th>Result</th><th>Reason</th></tr></thead><tbody id="list"></tbody></table></div>
-    </details>
-  </section>
 </main>
+
+<section id="review" hidden aria-labelledby="review-title">
+  <h2 id="review-title">Review your picks</h2>
+  <p class="tip">Click a photo to see it large. There, arrow keys move, K keeps and X leaves out.</p>
+  <p class="note" id="notes" hidden></p>
+  <div id="tabs" role="group" aria-label="Show"></div>
+  <p id="empty" hidden>Nothing here.</p>
+  <ul id="grid"></ul>
+  <div id="savebar">
+    <p id="summary" aria-live="polite"></p>
+    <button id="save" type="button">Save keepers</button>
+  </div>
+</section>
+
+<dialog id="viewer" aria-label="Photo">
+  <div class="stage" id="stage"><img id="large" alt=""></div>
+  <div class="bar">
+    <button id="prev" type="button" aria-label="Previous photo">&larr;</button>
+    <button id="next" type="button" aria-label="Next photo">&rarr;</button>
+    <p><strong id="large-name"></strong><span id="large-why"></span></p>
+    <div class="choice" id="large-choice"></div>
+    <button id="zoom" type="button">Zoom to 100%</button>
+    <button id="close" type="button">Close</button>
+  </div>
+</dialog>
 </body>
 </html>

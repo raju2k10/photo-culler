@@ -1,5 +1,5 @@
 // Pure image maths: no browser APIs, no network. Same method as web_ui_v2.py.
-export const BLOWN_MAX = 0.25, BLACK_FRAME_P995 = 40, DUP_HASH_DISTANCE = 6;
+export const BLOWN_MAX = 0.25, BLACK_FRAME_P995 = 40;
 export const STRICTNESS = { relaxed: 3.0, normal: 2.2, strict: 1.6 };
 const GRAIN_GRADIENT = [0.1071, 0.0302];
 
@@ -127,22 +127,40 @@ export function blurRadius(gray, w, h, grid = 4) {
   return all.length ? { best: Math.min(...all) * pixel, worst: Math.max(...all) * pixel } : null;
 }
 
-export function perceptualHash(gray, w, h) {
-  const s = resizeArea(gray, w, h, 32, 32), values = [];
-  const c = (u, x) => Math.cos((2 * x + 1) * u * Math.PI / 64) * (u ? Math.SQRT2 : 1);
-  for (let v = 0; v < 8; v++) for (let u = 0; u < 8; u++) {
-    if (!u && !v) continue;
-    let sum = 0;
-    for (let y = 0; y < 32; y++) for (let x = 0; x < 32; x++) sum += s[y * 32 + x] * c(u, x) * c(v, y);
-    values.push(sum);
+// ---- Bursts: frames taken within moments of each other that still show the same scene, even if the camera moved a little ----
+const TINY = 32, MAX_SHIFT = 6;
+export const tiny = (gray, w, h) => resizeArea(gray, w, h, TINY, TINY);
+
+export function similarity(a, b) {
+  let best = -1;
+  for (let dy = -MAX_SHIFT; dy <= MAX_SHIFT; dy++) for (let dx = -MAX_SHIFT; dx <= MAX_SHIFT; dx++) {
+    let n = 0, sa = 0, sb = 0, aa = 0, bb = 0, ab = 0;
+    for (let y = Math.max(0, dy); y < TINY + Math.min(0, dy); y++) for (let x = Math.max(0, dx); x < TINY + Math.min(0, dx); x++) {
+      const p = a[y * TINY + x], q = b[(y - dy) * TINY + x - dx];
+      n++; sa += p; sb += q; aa += p * p; bb += q * q; ab += p * q;
+    }
+    const spread = Math.sqrt((aa - sa * sa / n) * (bb - sb * sb / n));
+    if (spread > 1) best = Math.max(best, (ab - sa * sb / n) / spread);
   }
-  const median = percentile(values, 50), hash = [0, 0];
-  values.forEach((v, i) => { if (v > median) hash[i >> 5] |= 1 << (i & 31); });
-  return hash;
+  return best;
 }
 
-const bits = n => { let c = 0; while (n) { n &= n - 1; c++; } return c; };
-const distance = (a, b) => bits(a[0] ^ b[0]) + bits(a[1] ^ b[1]);
+const BURST_GAP = 3000, SAME_WITH_TIME = 0.85, SAME_WITHOUT_TIME = 0.95;
+export function findBursts(rows) {
+  const order = rows.filter(r => r.tiny).sort((a, b) =>
+    (a.camera || '').localeCompare(b.camera || '') || (a.time ?? Infinity) - (b.time ?? Infinity) || a.name.localeCompare(b.name, undefined, { numeric: true }));
+  const groups = [];
+  let previous;
+  for (const r of order) {
+    const group = groups.at(-1), timed = previous && previous.time != null && r.time != null;
+    const close = previous && previous.camera === r.camera && previous.wide === r.wide && (timed ? r.time - previous.time <= BURST_GAP : previous.time == null && r.time == null);
+    const limit = timed ? SAME_WITH_TIME : SAME_WITHOUT_TIME;
+    // Must also match the first frame, so a slow pan does not chain into one endless burst.
+    if (close && similarity(previous.tiny, r.tiny) >= limit && similarity(group[0].tiny, r.tiny) >= limit) group.push(r); else groups.push([r]);
+    previous = r;
+  }
+  return groups;
+}
 
 export function analyseGray(gray, w, h) {
   const histogram = new Uint32Array(256);
@@ -150,41 +168,61 @@ export function analyseGray(gray, w, h) {
   for (const v of gray) { histogram[v]++; if (v >= 250) blown++; if (v <= 5) dark++; }
   let p995 = 0;
   for (let seen = 0; p995 < 255 && (seen += histogram[p995]) < gray.length * 0.995;) p995++;
-  return { blur: blurRadius(gray, w, h), hash: perceptualHash(gray, w, h), blown: blown / gray.length, dark: dark / gray.length, p995 };
+  return { blur: blurRadius(gray, w, h), tiny: tiny(gray, w, h), wide: w > h, blown: blown / gray.length, dark: dark / gray.length, p995 };
 }
 
-// opts: blur, shake, blown, black, duplicates, eyes (booleans) and strictness.
+// ---- Faces ----
+const CLOSED = 0.5, HALF = 0.38, DARK_FACE = 55;
+export function judgeFaces(faces, strictness) {
+  if (!faces.length) return { faces: 0, closed: 0, half: 0, soft: false, darkFace: false, smile: 0, talking: false };
+  const largest = Math.max(...faces.map(f => f.size));
+  const people = faces.filter(f => f.size >= largest * 0.4), main = faces.filter(f => f.size >= largest * 0.7);   // ignore passers-by
+  const shut = f => Math.min(f.left, f.right) >= CLOSED;
+  const half = f => f.size >= 110 && !shut(f) && ((f.left + f.right) / 2 >= HALF || (!f.turned && Math.max(f.left, f.right) >= 0.6));
+  const measured = main.filter(f => f.blur != null);
+  // Features of a large face are naturally softer in pixels, so the limit grows with the face.
+  const soft = f => f.blur > Math.max(STRICTNESS[strictness] * 1.15, f.size * FACE_SOFTNESS);
+  return {
+    faces: people.length, closed: people.filter(shut).length, half: people.filter(half).length,
+    soft: measured.length > 0 && measured.every(soft), faceBlur: measured.length ? Math.min(...measured.map(f => f.blur)) : null,
+    darkFace: main.every(f => f.light < DARK_FACE),
+    smile: main.reduce((t, f) => t + f.smile, 0) / main.length, talking: main.some(f => f.jaw > 0.3 && f.smile < 0.3),
+  };
+}
+export const FACE_SOFTNESS = 0.0065;
+
+// opts: blur, shake, blown, black, duplicates, eyes, focus, darkfaces (booleans), strictness, perBurst (1 to 3).
 export function decide(rows, opts) {
-  const max = STRICTNESS[opts.strictness], passing = [];
-  const softness = r => r.blur ? r.blur.worst : 99;
+  const max = STRICTNESS[opts.strictness];
   for (const r of rows) {
     if (r.verdict) continue;
-    const why = [];
+    Object.assign(r, r.found ? judgeFaces(r.found, opts.strictness) : {});
+    const why = [], doubt = [];
     if (r.p995 < BLACK_FRAME_P995) { if (opts.black) why.push('almost completely black'); }
     else if (r.blur && r.blur.worst > max) {
-      const shaken = r.blur.best <= max / 2, text = `(blur ${r.blur.worst.toFixed(1)} px, limit ${max})`;
-      if (shaken ? opts.shake : opts.blur) why.push(`${shaken ? 'camera shake or movement' : 'blurry'} ${text}`);
-    }
-    if (opts.blown && r.blown > BLOWN_MAX) why.push(`highlights blown (${Math.round(r.blown * 100)}%)`);
-    if (why.length) { r.verdict = 'reject'; r.reason = why.join('; '); } else passing.push(r);
+      const shaken = r.blur.best <= max / 2;
+      if (shaken ? opts.shake : opts.blur) why.push(shaken ? 'camera shake or movement' : 'blurry');
+    } else if (!r.blur && (opts.blur || opts.shake)) doubt.push('too soft, plain or grainy to judge sharpness');
+    if (opts.blown && r.blown > BLOWN_MAX) why.push(`${Math.round(r.blown * 100)}% blown out`);
+    const count = n => r.faces > 1 ? `${n} of ${r.faces} people: ` : '';
+    if (opts.eyes && r.closed) doubt.push(`${count(r.closed)}eyes closed`);
+    else if (opts.eyes && r.half) doubt.push(`${count(r.half)}eyes half closed`);
+    if (opts.focus && r.soft) doubt.push('face out of focus');
+    if (opts.darkfaces && r.darkFace) doubt.push('face very dark');
+    if (why.length) { r.verdict = 'reject'; r.reason = why.join(', '); }
+    else { r.verdict = doubt.length ? 'check' : 'keep'; r.reason = doubt.join(', '); }
+    r.penalty = (opts.eyes ? (r.closed || 0) * 10 + (r.half || 0) * 4 : 0) + (opts.focus && r.soft ? 6 : 0) + (opts.darkfaces && r.darkFace ? 2 : 0)
+      + (r.blur ? r.blur.worst / max : 3) + (r.faceBlur != null ? r.faceBlur / max : 0) + (r.talking ? 0.5 : 0) - (r.smile || 0) * 0.6;
   }
-  const parent = passing.map((_, i) => i);
-  const find = i => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
-  if (opts.duplicates) for (let i = 0; i < passing.length; i++) for (let j = i + 1; j < passing.length; j++)
-    if (distance(passing[i].hash, passing[j].hash) <= DUP_HASH_DISTANCE) parent[find(j)] = find(i);
-  const groups = new Map();
-  passing.forEach((r, i) => { const g = find(i); groups.set(g, [...(groups.get(g) || []), r]); });
+  if (!opts.duplicates) return;
   let number = 0;
-  for (const group of groups.values()) {
-    if (group.length > 1) number++;
-    const best = group.reduce((a, b) => ((b.closed || 0) - (a.closed || 0) || softness(b) - softness(a)) < 0 ? b : a);
-    for (const r of group) {
-      if (group.length > 1) r.group = number;
-      if (r !== best) { r.verdict = 'duplicate'; r.reason = `better frame kept: ${best.name}`; }
-      else if (r.closed) { r.verdict = 'check'; r.reason = `${r.closed} of ${r.faces} faces with closed eyes`; }
-      else if (!r.blur && (opts.blur || opts.shake) && r.p995 >= BLACK_FRAME_P995) { r.verdict = 'check'; r.reason = 'too soft, plain or grainy to judge sharpness'; }
-      else { r.verdict = 'keep'; r.reason = 'passed your checks'; }
-    }
+  for (const group of findBursts(rows)) {
+    if (group.length < 2) continue;
+    number++;
+    group.forEach(r => { r.burst = number; });
+    const usable = group.filter(r => r.verdict !== 'reject').sort((a, b) => a.penalty - b.penalty);
+    const good = usable.filter(r => r.verdict === 'keep'), chosen = (good.length ? good : usable).slice(0, opts.perBurst);
+    for (const r of usable) if (!chosen.includes(r)) { r.reason = [r.reason, `better frame: ${chosen[0].name}`].filter(Boolean).join(', '); r.verdict = 'duplicate'; }
   }
 }
 
@@ -244,6 +282,28 @@ export function jpegMetadata(bytes) {
     i += size;
   }
   return parts;
+}
+
+// Capture time (with fractions of a second when the camera wrote them) and camera model.
+export function captureInfo(bytes) {
+  try {
+    const segment = jpegMetadata(bytes).find(p => p[1] === 0xe1);
+    if (!segment) return {};
+    const v = new DataView(segment.buffer, 10), little = v.getUint16(0) === 0x4949, u16 = o => v.getUint16(o, little), u32 = o => v.getUint32(o, little);
+    const read = ifd => {
+      const tags = {};
+      for (let n = u16(ifd), at = ifd + 2; n--; at += 12) {
+        const type = u16(at + 2), size = u32(at + 4);
+        if (type === 2) { const from = size > 4 ? u32(at + 8) : at + 8; tags[u16(at)] = String.fromCharCode(...segment.subarray(10 + from, 10 + from + size)).replace(/\0.*$/s, '').trim(); }
+        else if (type === 4) tags[u16(at)] = u32(at + 8);
+      }
+      return tags;
+    };
+    const main = read(u32(4)), exif = main[0x8769] ? read(main[0x8769]) : {};
+    const m = /^(\d{4}):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(exif[0x9003] || main[0x0132] || '');
+    const time = m ? Date.UTC(m[1], m[2] - 1, m[3], m[4], m[5], m[6]) + Number(`0.${/^\d+/.exec(exif[0x9291] || '')?.[0] || 0}`) * 1000 : null;
+    return { camera: main[0x0110] || '', time };
+  } catch { return {}; }
 }
 export function withMetadata(jpeg, parts) {
   let start = 2;                                      // drop the encoder's own profile when we have the original
